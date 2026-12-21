@@ -83,3 +83,39 @@ def test_cancelled_caller_does_not_cancel_the_write(heater, session):
     assert isinstance(first, asyncio.CancelledError)
     assert second is None
     assert len(session.requests) == 1
+
+
+def test_rejected_room_raises_and_keeps_old_value(heater, session):
+    session.responses = [
+        FakeResponse(
+            body={
+                "rooms": [
+                    {"id": 1, "status": "OK"},
+                    {"id": 2, "status": "InvalidParams"},
+                ]
+            }
+        )
+    ]
+
+    async def scenario():
+        return await asyncio.gather(
+            heater.set_room_target_temperature(1, 20, True),
+            heater.set_room_target_temperature(2, 21, True),
+            return_exceptions=True,
+        )
+
+    results = run(scenario())
+
+    assert [str(result) for result in results] == [
+        "Failed to set target temperature for rooms: 2 (InvalidParams)"
+    ] * 2
+    assert heater._rooms[0]["targetTemperature"] == 20.0
+    assert heater._rooms[1]["targetTemperature"] == 5.0
+
+
+def test_accepted_rooms_update_the_cache(heater, session):
+    session.responses = [FakeResponse(body={"rooms": [{"id": 1, "status": "OK"}]})]
+
+    run(heater.set_room_target_temperature(1, 20, True))
+
+    assert heater._rooms[0]["targetTemperature"] == 20.0

@@ -165,15 +165,22 @@ class Adax:
         if resp is None:
             raise AdaxControlError("Failed to set target temperature")
 
+        failed = await _failed_rooms(resp)
         for room_i in self._rooms.copy():
             for room_j in json_data.get("rooms"):
-                if room_i["id"] == room_j["id"]:
+                if room_i["id"] == room_j["id"] and room_j["id"] not in failed:
                     room_i["targetTemperature"] = (
                         float(room_j.get("targetTemperature", 0)) / 100.0
                     )
                     if room_j.get("heatingEnabled") is not None:
                         room_i["heatingEnabled"] = room_j["heatingEnabled"]
                     break
+
+        if failed:
+            raise AdaxControlError(
+                "Failed to set target temperature for rooms: "
+                + ", ".join(f"{room_id} ({status})" for room_id, status in failed.items())
+            )
 
     async def fetch_rooms_info(self):
         """Get rooms info.
@@ -293,6 +300,25 @@ class Adax:
             raise
         self._prev_request = datetime.datetime.utcnow()
         return response
+
+
+async def _failed_rooms(response):
+    """Return the status of each room the control response did not accept.
+
+    A 200 response lists a status per room. A body without that list is
+    treated as all rooms accepted.
+    """
+    try:
+        body = await response.json()
+    except (ClientError, ValueError):
+        return {}
+    if not isinstance(body, dict):
+        return {}
+    return {
+        room.get("id"): room.get("status")
+        for room in body.get("rooms") or []
+        if room.get("status") != "OK"
+    }
 
 
 async def get_adax_token(websession, account_id, password, retry=3, timeout=10):
