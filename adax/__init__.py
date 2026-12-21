@@ -154,7 +154,7 @@ class Adax:
                     API_URL + "/rest/v1/control/", json_data=json_data
                 )
             except RateLimitError:
-                await asyncio.sleep(10)
+                await asyncio.sleep(RATE_LIMIT_SECONDS)
             else:
                 break
         else:
@@ -273,12 +273,13 @@ class Adax:
                 else:
                     response = await self.websession.get(url, headers=headers)
 
+            if response.status in (402, 429):
+                # Adax answers 402 when the request limit is exceeded.
+                _LOGGER.warning("Too many requests")
+                raise RateLimitError("Too many requests")
             if response.status != 200:
                 self._access_token = None
                 if retry > 0:
-                    if response.status == 429:
-                        _LOGGER.warning("Too many requests")
-                        return None
                     return await self._request(url, json_data, retry=retry - 1)
                 _LOGGER.error(
                     "Error connecting to Adax, response: %s %s",

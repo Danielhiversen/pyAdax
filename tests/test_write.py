@@ -119,3 +119,23 @@ def test_accepted_rooms_update_the_cache(heater, session):
     run(heater.set_room_target_temperature(1, 20, True))
 
     assert heater._rooms[0]["targetTemperature"] == 20.0
+
+
+@pytest.mark.parametrize("status", [402, 429])
+def test_rate_limited_write_is_retried(heater, session, status):
+    session.responses = [FakeResponse(status=status)]
+
+    run(heater.set_room_target_temperature(1, 20, True))
+
+    assert len(session.requests) == 2
+    assert session.token_requests == 1
+    assert heater._rooms[0]["targetTemperature"] == 20.0
+
+
+def test_write_gives_up_when_rate_limited(heater, session):
+    session.responses = [FakeResponse(status=402)] * 3
+
+    with pytest.raises(adax.AdaxControlError, match="Rate limit exceeded"):
+        run(heater.set_room_target_temperature(1, 20, True))
+
+    assert len(session.requests) == 3
