@@ -29,6 +29,10 @@ class AdaxControlError(AdaxError):
     """Raised when setting the target temperature failed."""
 
 
+class AdaxNoAccessError(AdaxControlError):
+    """Raised when the credential may not control a room."""
+
+
 class Adax:
     """Adax data handler."""
 
@@ -181,7 +185,10 @@ class Adax:
                     break
 
         if failed:
-            raise AdaxControlError(
+            error = (
+                AdaxNoAccessError if "NoAccess" in failed.values() else AdaxControlError
+            )
+            raise error(
                 "Failed to set target temperature for rooms: "
                 + ", ".join(f"{room_id} ({status})" for room_id, status in failed.items())
             )
