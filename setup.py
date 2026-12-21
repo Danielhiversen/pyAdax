@@ -7,7 +7,7 @@ setup(
     version="0.4.0",
     description="A python3 library to communicate with Adax",
     long_description="A python3 library to communicate with Adax",
-    python_requires=">=3.5.3",
+    python_requires=">=3.7",
     author="Daniel Hjelseth Hoyer",
     author_email="mail@dahoiv.net",
     url="https://github.com/Danielhiversen/pyAdax",
