@@ -56,3 +56,24 @@ def test_missing_room_values_are_none(heater, session):
             "energyWh": 120,
         },
     ]
+
+
+ENERGY_LOG = {
+    "fromTime": 1797217200000,
+    "toTime": 1797735600000,
+    "points": [
+        {"fromTime": 1797217200000, "toTime": 1797303600000, "energyWh": 9990},
+    ],
+}
+
+
+def test_fetch_room_energy_log(heater, session):
+    session.responses = [FakeResponse(body=ENERGY_LOG)]
+
+    assert asyncio.run(heater.fetch_room_energy_log(1)) == ENERGY_LOG
+
+
+def test_fetch_room_energy_log_rate_limited(heater, session):
+    session.responses = [FakeResponse(status=402)]
+
+    assert asyncio.run(heater.fetch_room_energy_log(1)) is None

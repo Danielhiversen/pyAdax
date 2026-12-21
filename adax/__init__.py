@@ -233,19 +233,34 @@ class Adax:
                         + 0.1,
                     )
                 )
-            try:
-                response = await self._request(f"{API_URL}/rest/v1/energy_log/{room_id}", retry=1)
-            except RateLimitError:
-                return None
-            if response is None:
-                return None
-            json_data = await response.json()
+            json_data = await self.fetch_room_energy_log(room_id)
             if json_data is None:
-                _LOGGER.warning("No energy data in the response from Adax")
                 return None
             room_energy[room_id] = json_data
         self._energy = room_energy
         return self._energy
+
+    async def fetch_room_energy_log(self, room_id):
+        """Get the energy log of one room.
+
+        Return the log, or None if no data was received. Adax returns
+        {"fromTime", "toTime", "points": [{"fromTime", "toTime", "energyWh"}]},
+        with times in milliseconds since the epoch. The last point can cover
+        a period that has not ended yet.
+        """
+        try:
+            response = await self._request(
+                f"{API_URL}/rest/v1/energy_log/{room_id}", retry=1
+            )
+        except RateLimitError:
+            return None
+        if response is None:
+            return None
+        json_data = await response.json()
+        if json_data is None:
+            _LOGGER.warning("No energy data in the response from Adax")
+            return None
+        return json_data
 
 
     async def _request(self, url, json_data=None, retry=0):
