@@ -1,6 +1,8 @@
 """Tests for reading room data."""
 import asyncio
 
+import pytest
+
 import adax
 
 from .conftest import FakeResponse
@@ -77,3 +79,32 @@ def test_fetch_room_energy_log_rate_limited(heater, session):
     session.responses = [FakeResponse(status=402)]
 
     assert asyncio.run(heater.fetch_room_energy_log(1)) is None
+
+
+@pytest.mark.parametrize("token_status", [400, 401])
+def test_rejected_credential_raises(heater, session, token_status):
+    session.token_status = token_status
+
+    with pytest.raises(adax.AdaxAuthError):
+        asyncio.run(heater.fetch_rooms_info())
+
+
+def test_refused_with_new_token_raises(heater, session):
+    session.responses = [FakeResponse(status=401), FakeResponse(status=401)]
+
+    with pytest.raises(adax.AdaxAuthError):
+        asyncio.run(heater.fetch_rooms_info())
+
+    assert session.token_requests == 2
+
+
+def test_token_server_error_returns_none(heater, session):
+    session.token_status = 500
+
+    assert asyncio.run(heater.fetch_rooms_info()) is None
+
+
+def test_get_adax_token_returns_none_by_default(session):
+    session.token_status = 401
+
+    assert asyncio.run(adax.get_adax_token(session, "account", "password")) is None

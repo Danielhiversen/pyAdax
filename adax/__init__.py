@@ -21,6 +21,10 @@ class RateLimitError(AdaxError):
     """Raised when the Adax API rate limit would be exceeded."""
 
 
+class AdaxAuthError(AdaxError):
+    """Raised when Adax rejects the account ID or password."""
+
+
 class AdaxControlError(AdaxError):
     """Raised when setting the target temperature failed."""
 
@@ -282,7 +286,10 @@ class Adax:
         _LOGGER.debug("Request %s %s, %s", url, retry, json_data)
         if self._access_token is None:
             self._access_token = await get_adax_token(
-                self.websession, self._account_id, self._password
+                self.websession,
+                self._account_id,
+                self._password,
+                raise_on_auth_error=True,
             )
             if self._access_token is None:
                 return None
@@ -303,6 +310,9 @@ class Adax:
                 raise RateLimitError("Too many requests")
             if response.status != 200:
                 self._access_token = None
+                if response.status == 401 and retry == 0:
+                    # Also refused with a new token, so the credential is invalid.
+                    raise AdaxAuthError("Adax rejected the credential")
                 if retry > 0:
                     return await self._send_request(url, json_data, retry - 1)
                 _LOGGER.error(
@@ -346,8 +356,14 @@ async def _failed_rooms(response):
     }
 
 
-async def get_adax_token(websession, account_id, password, retry=3, timeout=10):
-    """Get token for Adax."""
+async def get_adax_token(
+    websession, account_id, password, retry=3, timeout=10, raise_on_auth_error=False
+):
+    """Get token for Adax.
+
+    Return None if no token was received. With raise_on_auth_error, raise
+    AdaxAuthError if Adax rejects the account ID or password.
+    """
     try:
         async with async_timeout.timeout(timeout):
             response = await websession.post(
@@ -365,17 +381,27 @@ async def get_adax_token(websession, account_id, password, retry=3, timeout=10):
     except ClientError as err:
         if retry > 0:
             return await get_adax_token(
-                websession, account_id, password, retry=retry - 1
+                websession,
+                account_id,
+                password,
+                retry=retry - 1,
+                raise_on_auth_error=raise_on_auth_error,
             )
         _LOGGER.error("Error getting token Adax: %s ", err, exc_info=True)
         return None
     except asyncio.TimeoutError:
         if retry > 0:
             return await get_adax_token(
-                websession, account_id, password, retry=retry - 1
+                websession,
+                account_id,
+                password,
+                retry=retry - 1,
+                raise_on_auth_error=raise_on_auth_error,
             )
         _LOGGER.error("Timed out when connecting to Adax for token")
         return None
+    if raise_on_auth_error and response.status in (400, 401):
+        raise AdaxAuthError("Adax rejected the account ID or password")
     if response.status != 200:
         _LOGGER.error(
             "Adax: Failed to login to retrieve token: %s %s",

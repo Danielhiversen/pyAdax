@@ -39,11 +39,15 @@ class FakeSession:
         self.responses = []
         self.requests = []
         self.token_requests = 0
+        self.token_status = 200
 
     async def _answer(self, url, json_data):
         if url.endswith("/auth/token"):
             self.token_requests += 1
-            return FakeResponse(body={"access_token": f"token{self.token_requests}"})
+            return FakeResponse(
+                status=self.token_status,
+                body={"access_token": f"token{self.token_requests}"},
+            )
         self.requests.append(json_data)
         # Give other tasks a chance to run, as a real request would.
         await asyncio.sleep(0)
