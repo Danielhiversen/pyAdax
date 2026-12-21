@@ -1,0 +1,85 @@
+"""Tests for setting the target temperature."""
+import asyncio
+
+import pytest
+from aiohttp import ClientError
+
+import adax
+
+from .conftest import FakeResponse
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_writes_are_merged(heater, session):
+    async def scenario():
+        await asyncio.gather(
+            heater.set_room_target_temperature(1, 20, True),
+            heater.set_room_target_temperature(2, 21, False),
+        )
+
+    run(scenario())
+
+    assert session.requests == [
+        {
+            "rooms": [
+                {"id": 1, "heatingEnabled": True, "targetTemperature": "2000"},
+                {"id": 2, "heatingEnabled": False, "targetTemperature": "2100"},
+            ]
+        }
+    ]
+    assert heater._rooms[0]["targetTemperature"] == 20.0
+    assert heater._rooms[1]["heatingEnabled"] is False
+    assert heater._write_task is None
+    assert heater._pending_writes == {"rooms": []}
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        pytest.param(
+            FakeResponse(status=500, reason="Server error"),
+            "Failed to set target temperature",
+            id="non_200",
+        ),
+        pytest.param(
+            ClientError("down"),
+            "Failed to set target temperature: down",
+            id="client_error",
+        ),
+    ],
+)
+def test_failed_write_raises_for_all_callers(heater, session, response, message):
+    session.responses = [response]
+
+    async def scenario():
+        return await asyncio.gather(
+            heater.set_room_target_temperature(1, 20, True),
+            heater.set_room_target_temperature(2, 21, True),
+            return_exceptions=True,
+        )
+
+    results = run(scenario())
+
+    assert [str(result) for result in results] == [message, message]
+    assert all(isinstance(r, adax.AdaxControlError) for r in results)
+    assert heater._rooms[0]["targetTemperature"] == 5.0
+    assert heater._write_task is None
+
+
+def test_cancelled_caller_does_not_cancel_the_write(heater, session):
+    async def scenario():
+        first = asyncio.ensure_future(heater.set_room_target_temperature(1, 20, True))
+        await asyncio.sleep(0)
+        second = asyncio.ensure_future(heater.set_room_target_temperature(2, 21, True))
+        await asyncio.sleep(0)
+        first.cancel()
+        return await asyncio.gather(first, second, return_exceptions=True)
+
+    first, second = run(scenario())
+
+    assert isinstance(first, asyncio.CancelledError)
+    assert second is None
+    assert len(session.requests) == 1
