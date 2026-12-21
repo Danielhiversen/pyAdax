@@ -52,7 +52,8 @@ def test_writes_are_merged(heater, session):
     ],
 )
 def test_failed_write_raises_for_all_callers(heater, session, response, message):
-    session.responses = [response]
+    # The write is retried once.
+    session.responses = [response, response]
 
     async def scenario():
         return await asyncio.gather(
@@ -139,3 +140,14 @@ def test_write_gives_up_when_rate_limited(heater, session):
         run(heater.set_room_target_temperature(1, 20, True))
 
     assert len(session.requests) == 3
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_write_retries_with_a_new_token(heater, session, status):
+    session.responses = [FakeResponse(status=status)]
+
+    run(heater.set_room_target_temperature(1, 20, True))
+
+    assert len(session.requests) == 2
+    assert session.token_requests == 2
+    assert heater._rooms[0]["targetTemperature"] == 20.0

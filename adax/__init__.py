@@ -151,7 +151,7 @@ class Adax:
         for _ in range(3):
             try:
                 resp = await self._request(
-                    API_URL + "/rest/v1/control/", json_data=json_data
+                    API_URL + "/rest/v1/control/", json_data=json_data, retry=1
                 )
             except RateLimitError:
                 await asyncio.sleep(RATE_LIMIT_SECONDS)
@@ -253,7 +253,14 @@ class Adax:
         ):
             _LOGGER.warning("Max 1 request per %s seconds", RATE_LIMIT_SECONDS)
             raise RateLimitError("Max 1 request per %s seconds", RATE_LIMIT_SECONDS)
+        return await self._send_request(url, json_data, retry)
 
+    async def _send_request(self, url, json_data, retry):
+        """Send a request, and retry it right away if it fails.
+
+        The retries skip the rate limit check in _request, which would
+        otherwise always refuse them.
+        """
         self._prev_request = datetime.datetime.utcnow()
         _LOGGER.debug("Request %s %s, %s", url, retry, json_data)
         if self._access_token is None:
@@ -280,7 +287,7 @@ class Adax:
             if response.status != 200:
                 self._access_token = None
                 if retry > 0:
-                    return await self._request(url, json_data, retry=retry - 1)
+                    return await self._send_request(url, json_data, retry - 1)
                 _LOGGER.error(
                     "Error connecting to Adax, response: %s %s",
                     response.status,
@@ -290,13 +297,13 @@ class Adax:
         except ClientError as err:
             self._access_token = None
             if retry > 0 and "429" not in str(err):
-                return await self._request(url, json_data, retry=retry - 1)
+                return await self._send_request(url, json_data, retry - 1)
             _LOGGER.error("Error connecting to Adax: %s ", err, exc_info=True)
             raise
         except asyncio.TimeoutError:
             self._access_token = None
             if retry > 0:
-                return await self._request(url, json_data, retry=retry - 1)
+                return await self._send_request(url, json_data, retry - 1)
             _LOGGER.error("Timed out when connecting to Adax")
             raise
         self._prev_request = datetime.datetime.utcnow()
