@@ -26,3 +26,33 @@ def test_read_retries_with_a_new_token(heater, session, monkeypatch):
 
     assert rooms[0]["temperature"] == 20.5
     assert session.token_requests == 2
+
+
+def test_missing_room_values_are_none(heater, session):
+    session.responses = [
+        FakeResponse(
+            body={
+                "rooms": [
+                    {"id": 1, "temperature": None, "targetTemperature": 2000},
+                    {"id": 2, "heatingEnabled": None},
+                ],
+                "devices": [
+                    {"id": 10, "roomId": 1, "energyWh": None},
+                    {"id": 11, "roomId": 2, "energyWh": 120},
+                ],
+            }
+        )
+    ]
+
+    rooms = asyncio.run(heater.fetch_rooms_info())
+
+    assert rooms == [
+        {"id": 1, "temperature": None, "targetTemperature": 20.0},
+        {
+            "id": 2,
+            "heatingEnabled": None,
+            "temperature": None,
+            "targetTemperature": None,
+            "energyWh": 120,
+        },
+    ]
